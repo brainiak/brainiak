@@ -39,6 +39,7 @@ examples/data
 htmlcov
 .idea
 .ipynb_checkpoints
+*.executed.ipynb
 junit-*.xml
 __pycache__
 .DS_Store

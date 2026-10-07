@@ -91,7 +91,7 @@ def pytest_unconfigure(config):
         reporter.close()
 
 
-def mpi_runtest_protocol(item):
+def mpi_runtest_protocol(item, nextitem):
     """The runtest protocol for mpi tests
 
     Runs the test in an mpiexec subprocess
@@ -104,6 +104,18 @@ def mpi_runtest_protocol(item):
         partial(mpi_runtest, item), "setup")
     if call.excinfo:
         report = hook.pytest_runtest_makereport(item=item, call=call)
+        hook.pytest_runtest_logreport(report=report)
+    # A preceding ordinary test may have left module/session fixtures active
+    # because its next item was this MPI test. Advance the parent's teardown
+    # state too, even though the MPI test itself ran in child processes.
+    if item.session.shouldfail or item.session.shouldstop:
+        nextitem = None
+    # Do not call the item's teardown hooks: its setup hooks (including
+    # pytest's logging/capture setup) were only run in the child processes.
+    teardown = pytest.CallInfo.from_call(
+        partial(item.session._setupstate.teardown_exact, nextitem), "teardown")
+    if teardown.excinfo:
+        report = hook.pytest_runtest_makereport(item=item, call=teardown)
         hook.pytest_runtest_logreport(report=report)
     hook.pytest_runtest_logfinish(nodeid=item.nodeid, location=item.location)
 
@@ -118,7 +130,7 @@ def pytest_runtest_protocol(item, nextitem):
     mpi_mark = item.get_closest_marker(MPI_MARKER_NAME)
     if not mpi_mark:
         return
-    mpi_runtest_protocol(item)
+    mpi_runtest_protocol(item, nextitem)
     return True
 
 

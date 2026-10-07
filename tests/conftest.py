@@ -12,7 +12,9 @@ pytest_plugins = ["tests.pytest_mpiexec_plugin"]
 
 
 def pytest_configure(config):
-    config.option.xmlpath = "junit-{}.xml".format(MPI.COMM_WORLD.Get_rank())
+    # Honour an explicit report destination, e.g. a scratch directory in CI.
+    if not config.option.xmlpath:
+        config.option.xmlpath = f"junit-{MPI.COMM_WORLD.Get_rank()}.xml"
 
 
 def pytest_addoption(parser):
@@ -23,6 +25,15 @@ def pytest_addoption(parser):
         default=False,
         help="Enable tests for Jupyter notebook examples in docs/examples. "
         "These can take a long time and are disabled by default.",
+    )
+    parser.addoption(
+        "--notebook-workdir",
+        help="Copy notebooks here before executing. Reuses datasets; "
+        "do not share this directory between concurrent pytest processes.",
+    )
+    parser.addoption(
+        "--notebook-timeout", type=int, default=3600,
+        help="Maximum execution time per notebook cell, in seconds.",
     )
 
 
