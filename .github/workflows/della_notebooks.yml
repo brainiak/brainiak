@@ -1,0 +1,67 @@
+name: Della tests
+
+# Only trusted repository code should reach a cluster account. In particular,
+# do not add pull_request or pull_request_target triggers to this workflow.
+on:
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: Tests to run (smoke needs no notebook datasets)
+        type: choice
+        default: smoke
+        options:
+          - smoke
+          - notebooks
+          - unit
+          - all
+
+permissions:
+  contents: read
+
+concurrency:
+  group: brainiak-della
+  cancel-in-progress: false
+
+jobs:
+  tests:
+    if: github.repository == 'brainiak/brainiak'
+    runs-on: [self-hosted, Linux, X64, brainiak-della]
+    environment: della
+    timeout-minutes: 240
+    env:
+      BRAINIAK_TEST_ROOT: /scratch/gpfs/CSES/dmturner/brainiak_tests
+      DELLA_MODULES: ${{ vars.DELLA_MODULES }}
+      DELLA_PARTITION: ${{ vars.DELLA_PARTITION }}
+      DELLA_ACCOUNT: ${{ vars.DELLA_ACCOUNT }}
+      TEST_SUITE: ${{ inputs.suite }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Verify runner storage before checkout
+        working-directory: /scratch/gpfs/CSES/dmturner/brainiak_tests
+        run: |
+          case "$(realpath "$GITHUB_WORKSPACE")" in
+            "$BRAINIAK_TEST_ROOT"/*) ;;
+            *) echo 'Runner work directory must be under BRAINIAK_TEST_ROOT' >&2; exit 1 ;;
+          esac
+          command -v sbatch scancel uv
+          test -n "$DELLA_MODULES" || { echo 'Set the della environment variable DELLA_MODULES' >&2; exit 1; }
+          test -n "$DELLA_PARTITION" || { echo 'Set DELLA_PARTITION to an approved CPU partition' >&2; exit 1; }
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Build and test in a SLURM allocation
+        run: bash .github/scripts/della-submit.sh "$TEST_SUITE"
+
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: della-${{ inputs.suite }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: /scratch/gpfs/CSES/dmturner/brainiak_tests/runs/${{ github.run_id }}-${{ github.run_attempt }}/reports/
+          if-no-files-found: warn
+          retention-days: 14

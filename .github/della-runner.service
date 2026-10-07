@@ -1,0 +1,26 @@
+[Unit]
+Description=BrainIAK GitHub Actions runner on della-rse
+After=network-online.target
+
+[Service]
+# Fail closed if the user manager cannot enforce the requested resource limits.
+ExecStartPre=/usr/bin/grep -qw cpu /sys/fs/cgroup/user.slice/user-%U.slice/user@%U.service/cgroup.controllers
+ExecStartPre=/usr/bin/grep -qw memory /sys/fs/cgroup/user.slice/user-%U.slice/user@%U.service/cgroup.controllers
+ExecStart=%h/actions-runner-brainiak/run.sh
+WorkingDirectory=%h/actions-runner-brainiak
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=TMPDIR=/scratch/gpfs/CSES/dmturner/brainiak_tests/tmp
+Environment=XDG_CACHE_HOME=/scratch/gpfs/CSES/dmturner/brainiak_tests/cache
+UMask=0077
+Restart=always
+RestartSec=10
+KillMode=control-group
+TimeoutStopSec=90
+# Only checkout, SLURM submission/waiting, and artifact upload run here.
+CPUQuota=200%
+MemoryMax=4G
+TasksMax=256
+Nice=10
+
+[Install]
+WantedBy=default.target

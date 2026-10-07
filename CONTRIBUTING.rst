@@ -249,6 +249,13 @@ You can run ``./run-tests.sh`` to run all the unit tests, or you can use the
 ``py.test <your-test-file.py>`` command to run your tests only, at a more
 granular level.
 
+Notebook tests are opt-in: use ``python -m pytest tests/test_notebooks.py
+--enable_notebook_tests``. The `Della runner setup guide`_ describes the
+manual SLURM workflow, scratch storage, and local notebook test options.
+
+.. _Della runner setup guide:
+  https://github.com/brainiak/brainiak/blob/master/.github/DELLA_RUNNER.md
+
 Next to the test results, you will also see a code coverage report. New code
 should have at least 90% coverage.
 
