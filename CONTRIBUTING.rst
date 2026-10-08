@@ -251,7 +251,7 @@ granular level.
 
 Notebook tests are opt-in: use ``python -m pytest tests/test_notebooks.py
 --enable_notebook_tests``. The `Della runner setup guide`_ describes the
-manual SLURM workflow, scratch storage, and local notebook test options.
+manual della-rse workflow, scratch storage, and local notebook test options.
 
 .. _Della runner setup guide:
   https://github.com/brainiak/brainiak/blob/master/.github/DELLA_RUNNER.md

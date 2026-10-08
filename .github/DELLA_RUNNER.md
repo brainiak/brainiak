@@ -1,26 +1,32 @@
-# BrainIAK tests on Della
+# BrainIAK tests on della-rse
 
-This is a proposed setup, not an installed runner. The workflow runs manually
-and submits installation and tests to SLURM; della-rse only handles checkout,
-submission, waiting, and uploading reports. No GPU is requested.
+This is a proposed setup, not an installed runner. The manual workflow builds
+and runs tests directly on della-rse, which is permitted for this CI workload.
+The runner runs in a tmux session under your account. No SLURM allocation,
+CPU-controller delegation, or user lingering is required. No GPU is used.
 
 The previous `.github/workflows/della_notebooks.yml` was introduced by
-`92793e0` (notebook testing, October 2023) and removed by `5321d4a` (November
-2024). It ran on pull requests and delegated to `pr-check.sh`, which used
-`salloc -t 03:00:00 -N 1 -n 16`. The replacement uses `sbatch --wait`, explicit
-suite selection, bounded allocations, and `srun` for MPI unit tests.
+`92793e0` (October 2023) and removed by `5321d4a` (November 2024). It ran on pull
+requests and used `salloc -t 03:00:00 -N 1 -n 16`. This replacement uses manual
+suite selection and a bounded local launcher instead.
 
-Follow the [della-rse guide](https://github.com/PrincetonUniversity/della-rse),
-its [systemd instructions](https://github.com/PrincetonUniversity/della-rse/blob/main/systemd.md),
-and Princeton's [SLURM guidance](https://researchcomputing.princeton.edu/support/knowledge-base/slurm).
+The [della-rse guide](https://github.com/PrincetonUniversity/della-rse)
+recommends systemd for automatic restart and cgroups for resource control.
+This setup follows the requested tmux approach: restart the runner manually
+after a reboot or runner exit, and use the direct launcher's controls described
+below. [tmux](https://github.com/tmux/tmux/wiki/Getting-Started) allows the
+runner to keep running after detaching or disconnecting from SSH.
 
-## Read-only inspection on October 7, 2026
+## Read-only inspection on October 7–8, 2026
 
 SSH works with `ssh -o BatchMode=no della-rse`. The host runs RHEL 9.8.
-`gcc/11 openmpi/gcc/4.1.6` loads successfully; the `cpu` partition is up and
-`cses` is among dmturner's allocation accounts. Open MPI uses external PMIx,
-SLURM provides `pmix_v3`, and `MpiDefault` is unset. The MPI wrapper therefore
-specifies `--mpi=pmix`. These checks did not launch an MPI job.
+`gcc/11 openmpi/gcc/4.1.6` loads successfully. System Python 3.9.25 and tmux
+3.2a are available. Open MPI's local `isolated`, `self`, and `vader` components
+were verified with `ompi_info` without launching MPI ranks on Della.
+The launcher uses Python's standard library; tests run
+with uv-managed Python 3.12. `/etc/profile.d/modules.sh` exists.
+`~/.local/bin/uv` exists (0.12.10) but is absent from the noninteractive PATH;
+the tmux startup instructions below add it explicitly.
 
 The scratch root already exists and contains an old runner named `della8`,
 configured for `brainiak/brainiak`, under `actions-runner/`. No Runner.Listener
@@ -32,73 +38,78 @@ input files from that cache instead of downloading them again. Source scripts
 and notebooks are refreshed separately. At inspection the scratch filesystem
 reported 98% usage, so retain this reuse and check capacity before large runs.
 
-`~/.local/bin/uv` exists (0.12.10) but is absent from the noninteractive PATH;
-the proposed service adds it explicitly. `/etc/profile.d/modules.sh` exists.
-User lingering is **disabled**, and `user@121609.service` delegates only
-`memory pids`, not `cpu`. An administrator must enable CPU delegation and
-lingering before activation. The service checks controller availability before
-starting, rather than silently running without its CPU limit. Nothing was
-created, installed, submitted, or changed on Della during this inspection.
+User lingering is disabled and the user service manager delegates only
+`memory pids`. Neither setting needs changing for this tmux setup. No remote
+files were created or changed, and no remote tests were run during inspection.
 
 ## Storage and resources
 
-All work and generated test data belong under
+All runner state, work and generated test data belong under
 `/scratch/gpfs/CSES/dmturner/brainiak_tests/`:
 
 | Path | Contents |
 | --- | --- |
+| `actions-runner-brainiak/` | New runner installation, registration and diagnostic logs |
 | `_work/` | Actions checkout, builds, and runner temporary files |
-| `runs/<run-id>-<attempt>/` | SLURM log/job ID, pytest reports, temporary and Jupyter files |
+| `runs/<run-id>-<attempt>/` | Launcher log, resource settings, pytest reports, temporary and Jupyter files |
 | `notebooks/` | Copied notebooks, reusable datasets, executed notebooks |
 | `brainiak-example-data/` | Existing data cache; known inputs are linked, not modified |
 | `cache/`, `python/`, `venv/` | uv cache, managed Python, locked test environment |
-| `tmp/` | Temporary files for the runner service |
+| `tmp/` | Temporary files for the runner |
 
-Runner binaries and its diagnostic logs live in `~/actions-runner-brainiak`;
-its work directory is on scratch. Scratch is not archival storage. A lost
-cache can be recreated. GitHub retains uploaded reports for 14 days.
+Scratch is not archival storage. A lost cache can be recreated. GitHub retains
+uploaded reports for 14 days.
 
 Only one workflow runs at a time across branches. A filesystem lock also
 protects shared caches from a second launcher. There is no scheduled run or
 parallel matrix. BLAS, OpenMP, and TensorFlow threads are limited to one.
+Build parallelism is limited to the selected CPU count.
 
-| Suite | Tests | Allocation |
-| --- | --- | --- |
-| `smoke` (default) | Synthetic IEM notebook; no notebook downloads | 1 CPU, 8 GiB, 20 minutes |
-| `notebooks` | All enabled documentation notebooks | 1 CPU, 32 GiB, 3 hours |
-| `unit` | Package tests, including MPI tests | 2 CPUs, 32 GiB, 3 hours |
-| `all` | Unit tests followed by enabled notebooks | 2 CPUs, 32 GiB, 3 hours total |
+| Suite | Tests | CPU affinity | RSS budget | Wall time |
+| --- | --- | --- | --- | --- |
+| `smoke` (default) | Synthetic IEM notebook; no notebook downloads | 1 CPU | 8 GiB | 20 minutes |
+| `notebooks` | All six enabled documentation notebooks | 1 CPU | 32 GiB | 3 hours |
+| `unit` | Package tests, including MPI tests | 2 CPUs | 32 GiB | 3 hours |
+| `all` | Unit tests followed by enabled notebooks | 2 CPUs | 32 GiB | 3 hours total |
 
-These are initial limits to validate, not measured Della requirements. The
-Actions job timeout is 4 hours including queueing. Inspect `sacct`/jobstats after
-initial runs before increasing limits. Builds happen in the same allocation;
-BrainIAK is rebuilt each run to avoid stale native extensions in the reused
-environment. MPI unit tests use two ranks; enabled notebooks run serially.
+The launcher sets inherited Linux CPU affinity and lowers scheduling priority
+with `nice`. By default it takes the first one or two CPUs in its allowed set;
+set `DELLA_CPUS` to a comma-separated pair of logical CPU IDs to select another
+pair. This does not reserve those CPUs, so choose IDs with other node users in
+mind. MPI uses at most two ranks on localhost, with Open MPI rebinding disabled
+to preserve inherited affinity. No batch scheduler or remote MPI hosts are used.
+
+The launcher samples the aggregate resident memory of its descendants every
+250 ms and stops the run if the budget is exceeded. Shared pages may be counted
+more than once, and brief overshoots are possible. This is a memory guard,
+**not a kernel-enforced cgroup memory limit**. Programs can change their own
+CPU affinity; these controls are intended for trusted CI code.
+The launcher bounds total installation/test time independently of the Actions
+job's 4-hour timeout and disables core dumps. Its limits and sampled peak RSS
+are recorded in `reports/limits.json` and `reports/run.log`.
+
+These are initial budgets to validate on Della. BrainIAK is rebuilt each run
+to avoid stale native extensions in the reused environment. Enabled notebooks
+run serially. Review the first runs' memory usage and timing before changing
+budgets.
 
 ## Provisioning (not performed by preparing this branch)
 
-1. Verify access and the current environment using read-only commands:
+1. Verify access, modules, and available disk space:
 
    ```bash
    ssh -o BatchMode=no della-rse
    hostname
-   module avail
-   sinfo -o '%P %a %l %D'
-   sacctmgr -nP show assoc where user="$USER" format=Cluster,Account,Partition,QOS
-   systemctl --user show -p ControlGroup
+   module load gcc/11 openmpi/gcc/4.1.6
+   command -v python3 tmux mpicc mpiexec
+   df -h /scratch/gpfs/CSES/dmturner/brainiak_tests
    ```
-
-   Select a GCC-compatible compiler and MPI module pair supported on current
-   Della compute nodes. Do not reuse the 2023 module versions blindly. Verify
-   the site's module initialization path (`/etc/profile.d/modules.sh` in the
-   batch script) and `srun` MPI defaults for that MPI module. Compute nodes need
-   network access to download Python packages and notebook datasets.
 
 2. Configure a GitHub environment called `della` with these variables:
 
    - `DELLA_MODULES`: `gcc/11 openmpi/gcc/4.1.6`, verified above.
-   - `DELLA_PARTITION`: `cpu`, verified above.
-   - `DELLA_ACCOUNT`: optional SLURM allocation account, e.g. `cses`.
+   - `DELLA_CPUS`: optional comma-separated CPU IDs, e.g. `2,3`. Use at least
+     two IDs to support every suite; leave empty for the default selection.
 
    Limit environment deployment branches to trusted branches, initially
    `master`. Configure required reviewers if maintainers want a per-run gate.
@@ -112,48 +123,66 @@ environment. MPI unit tests use two ranks; enabled notebooks run serially.
    token, and environment gate reduce exposure but do **not** isolate an
    account or prevent another workflow from targeting the runner. Require
    approval for outside-contributor workflows; do not approve unreviewed fork
-   code onto the cluster. Where available, restrict the runner group to this
+   code onto the node. Where available, restrict the runner group to this
    workflow. Prefer a dedicated service account as the della-rse guide
-   recommends, with only the storage/allocation access needed for tests.
-   Coordinate access to the required dmturner scratch path if using one.
+   recommends, with access to the required scratch path.
 
-4. When ready to provision, create the new `_work`, `tmp`, and `cache`
-   directories inside the existing scratch root with permissions appropriate
-   for that account. Preserve its existing contents. Use the existing `uv` in
-   `~/.local/bin`, a shared path visible on compute nodes. Install the Linux x64 GitHub
-   Actions runner using the current download and checksum instructions at
-   **Settings → Actions → Runners → New self-hosted runner**. Register it with
-   the short-lived token from that page:
+4. When ready to provision, create the new directories inside the existing
+   scratch root. Preserve its existing contents:
 
    ```bash
-   cd ~/actions-runner-brainiak
+   umask 077
+   export BRAINIAK_TEST_ROOT=/scratch/gpfs/CSES/dmturner/brainiak_tests
+   mkdir -p "$BRAINIAK_TEST_ROOT"/{actions-runner-brainiak,_work,tmp,cache}
+   cd "$BRAINIAK_TEST_ROOT/actions-runner-brainiak"
+   ```
+
+   Install the Linux x64 GitHub Actions runner here using the current download
+   and checksum instructions at **Settings → Actions → Runners → New
+   self-hosted runner**. Register it using the short-lived token from that page:
+
+   ```bash
    ./config.sh --url https://github.com/brainiak/brainiak \
        --name brainiak-della-rse --labels brainiak-della \
        --work /scratch/gpfs/CSES/dmturner/brainiak_tests/_work
    ```
 
-   Enter the registration token at the prompt; do not save it in the repo.
-   Install one runner only. Tools needed on the head node: Bash, Git, `uv`,
-   `flock`, `sbatch`, and `scancel`. Compute nodes also need compiler/MPI
-   modules, `srun`, `curl`, `wget`, and `tar`. `uv sync --locked` builds BrainIAK
-   and mpi4py against that module environment with Python 3.12.
-   If the compiler/MPI modules change later, stop the runner and recreate the
-   venv and clear the cached mpi4py build before the next run.
+   Enter the token at the prompt; do not save it in the repo. Install one runner
+   only. Tools needed: Bash, Git, Python 3.9+, tmux, `uv`, compiler/Open MPI
+   modules, `curl`, `wget`, and `tar`. `uv sync --locked` builds BrainIAK and
+   mpi4py against the module environment with Python 3.12. If compiler/MPI
+   modules change, stop the runner and recreate the venv and clear the cached
+   mpi4py build before the next run.
 
-5. Copy `della-runner.service` into `~/.config/systemd/user/`, then enable it
-   using the guide's `systemctl --user daemon-reload` and
-   `systemctl --user enable --now della-runner.service` commands. The service
-   limits the local runner to 2 CPU equivalents and 4 GiB RAM. Ask the node
-   administrator to confirm CPU/memory cgroup delegation and user lingering so
-   the limits work and the service survives logout/reboot. Both need changes
-   from the inspected configuration above. Verify the actual
-   `cpu.max`/`memory.max` values in the service cgroup; unit settings alone do
-   not prove enforcement. Stop the service if limits are not effective.
+5. Start a tmux session:
 
-6. Manually dispatch **Della tests → smoke**, then inspect the reports and
-   allocation accounting before trying `notebooks` or `all`. Stop/disable the
-   runner with `systemctl --user disable --now della-runner.service` when no
-   longer needed.
+   ```bash
+   tmux new-session -s brainiak-runner
+   ```
+
+   Inside that session, set the environment and run the listener in the
+   foreground (the following commands are also used to restart it):
+
+   ```bash
+   umask 077
+   export BRAINIAK_TEST_ROOT=/scratch/gpfs/CSES/dmturner/brainiak_tests
+   export PATH="$HOME/.local/bin:$PATH"
+   export TMPDIR="$BRAINIAK_TEST_ROOT/tmp"
+   export XDG_CACHE_HOME="$BRAINIAK_TEST_ROOT/cache"
+   cd "$BRAINIAK_TEST_ROOT/actions-runner-brainiak"
+   nice -n 10 ./run.sh
+   ```
+
+   Detach with **Ctrl-b**, then **d**. Reattach with
+   `tmux attach-session -t brainiak-runner`. To stop the listener, reattach
+   and press **Ctrl-c**. Cancel any active workflow and let cleanup finish
+   before stopping the listener. tmux does not restart after a reboot; reconnect
+   and start it again. No `systemctl` or `loginctl` commands are needed.
+
+6. Manually dispatch **Della tests → smoke** and inspect the reports before
+   trying `notebooks` or `all`. The smoke run exercises installation and an
+   actual notebook kernel. The `unit` suite also validates two-rank Open MPI
+   execution on the node.
 
 ## Notebook behavior and local validation
 
@@ -194,18 +223,22 @@ tests with `PATH="$PWD/.venv/bin:$PATH" .venv/bin/python -m pytest tests -m 'not
 
 ## Cancellation and cleanup
 
-The submission script cancels its own uniquely named job on exit, including
-SIGINT/SIGTERM while queued. `sbatch --wait` propagates test failure to Actions.
-After a runner crash or forced kill, inspect
-`runs/<run-id>-<attempt>/reports/job-id.txt` and `squeue --me`; if still present,
-use `scancel <job-id>`. The SLURM wall-time limit remains in force independently
-of Actions. Do not cancel unrelated jobs.
+The local launcher handles SIGINT, SIGTERM and SIGHUP. On completion,
+cancellation, timeout, or excess sampled RSS it terminates its descendants,
+including detached notebook kernels. Linux child subreaping keeps orphaned
+kernels attached to the supervisor for cleanup; processes that ignore SIGTERM
+are killed after a short grace period. Test failures propagate to Actions.
+
+A forcibly killed supervisor cannot run cleanup. After a runner crash or
+SIGKILL, inspect your remaining test processes before restarting; terminate
+only processes belonging to that run. GitHub's normal orphan-process cleanup
+is an additional backstop when its worker remains alive.
 
 Periodically inspect scratch usage with `du -sh` and, with the runner stopped
-and no remaining allocation, remove old `runs/` directories after retaining
-needed reports. Keep `notebooks/` datasets for reuse; remove that directory to
-force a clean notebook run. No workflow automatically deletes other runs or
-scratch contents.
+and no tests remaining, remove old `runs/` directories after retaining needed
+reports. Keep `notebooks/` datasets for reuse; remove that directory to force
+a clean notebook run. No workflow automatically deletes other runs or scratch
+contents.
 
 ## Local validation on October 7, 2026
 
@@ -214,10 +247,9 @@ MPICH from the local `mpich` wheel, and one thread per numerical library:
 
 - Full unit run: **206 passed**, 11 notebook cases deselected. This exposed
   and then verified the fix for the MPI plugin's parent fixture teardown.
-- Final focused regression run: **13 passed**, including all four suite
-  resource profiles, failure propagation, cancellation while queued, cache
-  locking, portable notebook kernels, and clean failure artifacts. This run
-  includes the additional resource-profile cases added after the full run.
+- Earlier focused regression run: **13 passed** for the original SLURM
+  launcher and notebook harness. The direct launcher is validated separately
+  below.
 - All **six enabled notebooks passed**, combining the broad run with
   individual reruns. Five existing notebook skips remain as listed above.
 
@@ -241,5 +273,23 @@ transfers, not remote test runs.
 validation, and `git diff --check` passed. Offline checks also verified data
 cache reuse, archive extraction, and download failure propagation. No workflow
 was dispatched, no runner was registered or started, and no SLURM job was
-submitted. Open MPI/PMIx execution and actual service limits still require the
-initial Della smoke run after the administrator changes.
+submitted. These results precede the switch to direct execution on della-rse.
+
+## Direct launcher validation on October 8, 2026
+
+- Launcher and notebook harness regression tests: **16 passed**. They exercise
+  actual inherited affinity, all four resource profiles, exit status, cache
+  locking, CPU selection, timeout, memory termination, and cleanup of an
+  orphaned kernel that creates its own session and ignores SIGTERM.
+- Synthetic IEM notebook through the direct supervisor: **passed**, with
+  approximately 0.95 GiB peak sampled aggregate RSS, restricted to one CPU.
+- Two local Open MPI 4.1.8 ranks through the same supervisor and MPI wrapper:
+  **passed** a collective communication check; both retained the selected
+  two-CPU affinity. This used a separate temporary local environment, leaving
+  the repository test environment unchanged.
+- `actionlint`, ShellCheck, flake8, mypy, reStructuredText lint, and
+  `git diff --check`: **passed**.
+
+No runner was installed or started on Della. The site-specific build and test
+environment still needs its first smoke run, followed by `unit` to validate
+the site's Open MPI 4.1.6 build.

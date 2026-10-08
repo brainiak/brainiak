@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
-# All installation and computation happens inside the batch allocation.
+# Run through della-run.py to bound local builds and tests.
 set -euo pipefail
 umask 077
-: "${SLURM_JOB_ID:?This script must run through sbatch}"
+: "${BRAINIAK_TEST_CPUS:?Run through della-run.py}"
 : "${BRAINIAK_TEST_ROOT:?}"
 : "${BRAINIAK_RUN_DIR:?}"
 : "${DELLA_MODULES:?Set compiler and MPI modules for the current Della system}"
 
-# Batch shells do not automatically initialize environment modules.
+# Noninteractive shells do not automatically initialize environment modules.
 # shellcheck source=/dev/null
 source /etc/profile.d/modules.sh
 module purge
 read -r -a modules <<< "$DELLA_MODULES"
 module load "${modules[@]}"
-command -v uv mpicc srun
+command -v uv mpicc mpiexec
 export MPICC
 MPICC=$(command -v mpicc)
 
@@ -34,7 +34,7 @@ export NILEARN_DATA="$BRAINIAK_TEST_ROOT/notebooks/nilearn_data"
 export CUDA_VISIBLE_DEVICES=-1
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
 export NUMEXPR_NUM_THREADS=1 TF_NUM_INTRAOP_THREADS=1 TF_NUM_INTEROP_THREADS=1
-export CMAKE_BUILD_PARALLEL_LEVEL="${SLURM_NTASKS:-1}" UV_CONCURRENT_BUILDS=1
+export CMAKE_BUILD_PARALLEL_LEVEL="$BRAINIAK_TEST_CPUS" UV_CONCURRENT_BUILDS=1
 mkdir -p "$TMPDIR" "$XDG_CACHE_HOME" "$JUPYTER_RUNTIME_DIR"
 
 uv sync --locked --extra dev --extra matnormal --extra examples \

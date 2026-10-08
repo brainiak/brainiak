@@ -31,8 +31,7 @@ jobs:
     env:
       BRAINIAK_TEST_ROOT: /scratch/gpfs/CSES/dmturner/brainiak_tests
       DELLA_MODULES: ${{ vars.DELLA_MODULES }}
-      DELLA_PARTITION: ${{ vars.DELLA_PARTITION }}
-      DELLA_ACCOUNT: ${{ vars.DELLA_ACCOUNT }}
+      DELLA_CPUS: ${{ vars.DELLA_CPUS }}
       TEST_SUITE: ${{ inputs.suite }}
     defaults:
       run:
@@ -45,17 +44,16 @@ jobs:
             "$BRAINIAK_TEST_ROOT"/*) ;;
             *) echo 'Runner work directory must be under BRAINIAK_TEST_ROOT' >&2; exit 1 ;;
           esac
-          command -v sbatch scancel uv
+          command -v python3 uv
           test -n "$DELLA_MODULES" || { echo 'Set the della environment variable DELLA_MODULES' >&2; exit 1; }
-          test -n "$DELLA_PARTITION" || { echo 'Set DELLA_PARTITION to an approved CPU partition' >&2; exit 1; }
 
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Build and test in a SLURM allocation
-        run: bash .github/scripts/della-submit.sh "$TEST_SUITE"
+      - name: Build and test on della-rse
+        run: python3 .github/scripts/della-run.py "$TEST_SUITE"
 
       - name: Upload test reports
         if: always()
