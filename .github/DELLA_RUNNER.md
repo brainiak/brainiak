@@ -74,7 +74,7 @@ Build parallelism is limited to the selected CPU count.
 | Suite | Tests | CPU affinity | RSS budget | Wall time |
 | --- | --- | --- | --- | --- |
 | `smoke` (default) | Synthetic IEM notebook; no notebook downloads | 1 CPU | 8 GiB | 20 minutes |
-| `notebooks` | All six enabled documentation notebooks | 1 CPU | 32 GiB | 3 hours |
+| `notebooks` | All documentation notebooks | 2 CPUs | 32 GiB | 3 hours |
 | `unit` | Package tests, including MPI tests | 2 CPUs | 32 GiB | 3 hours |
 | `all` | Unit tests followed by enabled notebooks | 2 CPUs | 32 GiB | 3 hours total |
 
@@ -202,10 +202,10 @@ budgets.
 
 ## Notebook behavior and local validation
 
-Eleven notebooks are collected; six are enabled. Existing skips remain for
-HTFA, FCMA, SRM, rt-cloud, and Matrix-normal. A green notebook job does not
-claim coverage of those five notebooks. Notebook tests remain opt-in for
-ordinary pytest runs.
+All eleven documentation notebooks are enabled. Notebook tests remain opt-in
+for ordinary pytest runs. The notebook suite
+includes FCMA's two-rank MPI subprocesses, so it uses two CPUs even though
+notebooks execute serially and numerical-library threads are limited to one.
 
 The harness finds notebooks relative to the repository, uses the `python3`
 kernel from the test environment, and runs each notebook from its directory.
@@ -216,6 +216,28 @@ a `.part` file. A failed notebook saves its partial execution beside the copied
 source as `*.executed.ipynb`. The cached notebook directories must not be used
 by concurrent pytest processes. Source notebooks/fixtures are refreshed each
 run, while datasets and generated output remain until removed by the operator.
+
+FCMA downloads its original simulated data from a pinned BrainIAK Aperture
+revision. Its mask generation uses nibabel and includes the highest-ranked
+voxel (rank zero), without requiring FSL. MPI subprocess output is saved in
+the executed notebook, and failed subprocesses fail the test.
+
+HTFA uses the notebook's existing debug configuration (three subjects per
+condition, ten factors, three local/global iterations). CI refits the model
+on every run and refreshes the animations. SRM uses its original full dataset
+and analysis. Their input archives are approximately 2.7 GiB and 9.3 GiB,
+respectively; extraction needs additional storage. Reuse the old SRM archive
+via the cache link above. The notebooks do not require a multi-rank Jupyter
+kernel.
+
+The real-time notebook downloads a pinned rt-cloud revision into its work
+directory. The managed checkout binds HTTP to loopback and stores its data
+cache under that directory. It needs free local ports 8889 and 12345. CI runs
+all 200 synthetic DICOM volumes through the real RPC service and classifier,
+without the interactive two-second pacing. Browser controls and iframe
+rendering are not tested. Each run creates a fresh `simdata-*` directory;
+include these directories in periodic scratch cleanup. See the
+[real-time instructions](../docs/examples/real-time/README_INSTRUCTIONS.md).
 
 For local execution (using a local temp path, not Della scratch):
 
@@ -233,8 +255,9 @@ export CUDA_VISIBLE_DEVICES=-1
 ```
 
 Omit `-k` to run all enabled notebooks, including dataset downloads. Use
-`--notebook-timeout` to bound individual cells (default 3600 seconds, Della
-1800). `--junitxml` now respects the requested destination. Run ordinary unit
+`--notebook-timeout` to bound individual cells (3600 seconds by default and on
+Della, allowing time for HTFA fitting). The launcher still bounds the entire
+suite to three hours. `--junitxml` respects the requested destination. Run ordinary unit
 tests with `PATH="$PWD/.venv/bin:$PATH" .venv/bin/python -m pytest tests -m 'not notebook'`.
 
 ## Cancellation and cleanup
@@ -269,7 +292,7 @@ MPICH from the local `mpich` wheel, and one thread per numerical library:
   launcher and notebook harness. The direct launcher is validated separately
   below.
 - All **six enabled notebooks passed**, combining the broad run with
-  individual reruns. Five existing notebook skips remain as listed above.
+  individual reruns. Five notebook skips remained at that point.
 
 | Notebook | Successful execution time (approximately) |
 | --- | --- |
@@ -315,3 +338,33 @@ submitted. These results precede the switch to direct execution on della-rse.
 No runner was installed or started on Della. The site-specific build and test
 environment still needs its first smoke run, followed by `unit` to validate
 the site's Open MPI 4.1.6 build.
+
+## Previously disabled notebooks: local validation on October 8, 2026
+
+The five remaining skips were removed after local execution with Python 3.12
+and the locked dependencies. The six previously enabled notebooks retain the
+October 7 results above; the entire eleven-notebook suite was not rerun as one
+job for this change.
+
+| Notebook | Validation |
+| --- | --- |
+| FCMA | Full notebook passed with MPICH and with Open MPI 4.1.8; the latter took about 9 minutes on two CPUs. Includes eight voxel-selection folds and 24 classification runs. |
+| Matrix-normal | Three complete executions passed; the two-CPU launcher run took about 90 seconds. |
+| Real-time rt-cloud | Complete 200-volume experiment passed, including RPC startup, data generation, training and classification; about 77 seconds through the launcher. |
+| SRM | Full 40-subject notebook passed through the launcher in about 4 minutes 15 seconds, including archive extraction. |
+| HTFA | Fresh fitting completed in 27 minutes 15 seconds. After fixing a nodes-only plotting error, the full notebook passed in about 2 minutes using that freshly fitted model, including both kinds of animation. CI always refits. |
+
+FCMA, Matrix-normal, rt-cloud, and SRM were exercised with local Open MPI
+through the direct supervisor, using two CPUs and a 32 GiB sampled RSS budget.
+HTFA was exercised with local MPICH and one numerical-library thread.
+Executed notebooks and datasets are under `/tmp/brainiak-notebooks/` on the
+workstation. SRM's 9.3 GiB archive was copied from the existing Della cache;
+this was a read-only transfer. HTFA's data was downloaded from its public
+source. No remote tests were run and no remote configuration was changed.
+
+The focused runner, notebook harness, and FCMA mask regressions passed
+**17 tests**. Notebook-format validation, flake8, mypy, reStructuredText lint,
+ShellCheck, actionlint, locked dependency validation, and `git diff --check`
+passed. The release-note draft was checked with
+`towncrier build --version=100 --draft`; `run-checks.sh` still uses an obsolete
+top-level Towncrier invocation.

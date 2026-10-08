@@ -1,16 +1,17 @@
-#!/bin/bash
-
-if [ -d "data/" ]; then
-    echo "Skipping download of data for HTFA notebook, already present"
-else
-    mkdir data
-    wget --save-cookies cookies.txt --keep-session-cookies --no-check-certificate -q \
-        "https://docs.google.com/uc?export=download&id=1IBA39ZZjeGS1u_DvZdiw1AZZQMS3K5q0" -O- \
-        | sed -rn 's/.*confirm=([0-9A-Za-z_]+).*/\1\n/p' > confirm
-    wget --load-cookies cookies.txt --no-check-certificate -q \
-        "https://docs.google.com/uc?export=download&confirm="$(cat confirm)"&id=1IBA39ZZjeGS1u_DvZdiw1AZZQMS3K5q0" -O data/pieman.zip
-    rm cookies.txt confirm
-    unzip data/pieman.zip -d data/
-    rm data/pieman.zip
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p data
+if [[ ! -f data/Pieman2/.extracted ]]; then
+    if [[ ! -s data/pieman.zip ]]; then
+        curl --fail --location --retry 3 --connect-timeout 30 --max-time 900 \
+            'https://drive.usercontent.google.com/download?id=1IBA39ZZjeGS1u_DvZdiw1AZZQMS3K5q0&export=download&confirm=t' \
+            --output data/pieman.zip.part
+        mv data/pieman.zip.part data/pieman.zip
+    fi
+    python3 - <<'PY'
+from zipfile import ZipFile
+with ZipFile('data/pieman.zip') as archive:
+    archive.extractall('data')
+PY
+    touch data/Pieman2/.extracted
 fi
-

@@ -23,7 +23,7 @@ import time
 # CPUs, RSS budget in GiB, wall time in seconds (including installation).
 PROFILES = {
     "smoke": (1, 8, 20 * 60),
-    "notebooks": (1, 32, 3 * 60 * 60),
+    "notebooks": (2, 32, 3 * 60 * 60),
     "unit": (2, 32, 3 * 60 * 60),
     "all": (2, 32, 3 * 60 * 60),
 }

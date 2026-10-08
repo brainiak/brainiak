@@ -14,17 +14,18 @@ def test_discovery_outside_repo(tmp_path, monkeypatch):
     examples = tmp_path / "examples"
     (examples / "iem").mkdir(parents=True)
     (examples / "srm").mkdir()
+    (examples / "real-time/rt-cloud/docs").mkdir(parents=True)
     (examples / "iem/.ipynb_checkpoints").mkdir()
     for name in ("iem/iem.ipynb", "srm/SRM.ipynb",
                  "iem/iem.executed.ipynb",
+                 "real-time/rt-cloud/docs/dependency.ipynb",
                  "iem/.ipynb_checkpoints/iem-checkpoint.ipynb"):
         (examples / name).touch()
     monkeypatch.setattr(notebooks, "EXAMPLES", examples)
     monkeypatch.chdir(tmp_path)
     cases = list(notebooks.notebook_cases())
     assert [case.id for case in cases] == ["iem/iem.ipynb", "srm/SRM.ipynb"]
-    assert not cases[0].marks
-    assert cases[1].marks[0].name == "skip"
+    assert all(not case.marks for case in cases)
     assert all(Path(case.values[0]).is_absolute() for case in cases)
 
 

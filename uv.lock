@@ -340,6 +340,20 @@ wheels = [
 ]
 
 [[package]]
+name = "boto3"
+version = "1.42.48"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "botocore" },
+    { name = "jmespath" },
+    { name = "s3transfer" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/7a/f4/524155166b3f5c0a42822f70e85541a70da6e772618bf5e19df0f43f3a54/boto3-1.42.48.tar.gz", hash = "sha256:f4e37445be869157c4aaa53ef3e1b1d1986f9722e64d36f4894de832dd4b11ef", size = 112826, upload-time = "2026-02-12T20:34:56.176Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ba/2b/ed626f8d77895bfff397469c7408681e819dc5ddb07a3a20d731b09a8950/boto3-1.42.48-py3-none-any.whl", hash = "sha256:c9164fae0dc196f5040cf15d4fbc309475b09cb15649087fad4b65af55f815f2", size = 140605, upload-time = "2026-02-12T20:34:54.198Z" },
+]
+
+[[package]]
 name = "botocore"
 version = "1.42.48"
 source = { registry = "https://pypi.org/simple" }
@@ -377,6 +391,7 @@ dependencies = [
 all = [
     { name = "awscli" },
     { name = "bcrypt" },
+    { name = "boto3" },
     { name = "coverage" },
     { name = "flake8" },
     { name = "flake8-print" },
@@ -441,6 +456,7 @@ dev = [
 examples = [
     { name = "awscli" },
     { name = "bcrypt" },
+    { name = "boto3" },
     { name = "holoviews" },
     { name = "indexed-gzip" },
     { name = "inflect" },
@@ -480,6 +496,7 @@ matnormal = [
 requires-dist = [
     { name = "awscli", marker = "extra == 'examples'" },
     { name = "bcrypt", marker = "extra == 'examples'" },
+    { name = "boto3", marker = "extra == 'examples'" },
     { name = "brainiak", extras = ["dev", "examples", "matnormal"], marker = "extra == 'all'" },
     { name = "coverage", marker = "extra == 'dev'" },
     { name = "flake8", marker = "extra == 'dev'" },

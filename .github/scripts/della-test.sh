@@ -35,6 +35,7 @@ export CUDA_VISIBLE_DEVICES=-1
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
 export NUMEXPR_NUM_THREADS=1 TF_NUM_INTRAOP_THREADS=1 TF_NUM_INTEROP_THREADS=1
 export CMAKE_BUILD_PARALLEL_LEVEL="$BRAINIAK_TEST_CPUS" UV_CONCURRENT_BUILDS=1
+export BRAINIAK_MPIEXEC="$GITHUB_WORKSPACE/.github/scripts/della-mpiexec.sh"
 mkdir -p "$TMPDIR" "$XDG_CACHE_HOME" "$JUPYTER_RUNTIME_DIR"
 
 uv sync --locked --extra dev --extra matnormal --extra examples \
@@ -63,7 +64,8 @@ if [[ "$suite" == smoke || "$suite" == notebooks || "$suite" == all ]]; then
             fmrisim/Corr_MVPA/Participant_01_rest_run01.nii \
             iem/RademakerEtAl2019_WM_S05_avgTime.npz \
             iem/AL61_Bilat-V1_attnContrast.mat \
-            isc/brainiak-aperture-isc-data.tgz; do
+            isc/brainiak-aperture-isc-data.tgz \
+            srm/brainiak-aperture-srm-data.tgz; do
             cached="$BRAINIAK_TEST_ROOT/brainiak-example-data/$dataset"
             target="$BRAINIAK_TEST_ROOT/notebooks/$dataset"
             if [[ -s "$cached" && ! -e "$target" && ! -L "$target" ]]; then
@@ -77,7 +79,7 @@ if [[ "$suite" == smoke || "$suite" == notebooks || "$suite" == all ]]; then
         selection=(-k iem_synthetic_RF)
     fi
     "$python" -m pytest -v tests/test_notebooks.py --enable_notebook_tests \
-        "${selection[@]}" --notebook-timeout=1800 \
+        "${selection[@]}" --notebook-timeout=3600 \
         --notebook-workdir="$BRAINIAK_TEST_ROOT/notebooks" \
         --basetemp="$TMPDIR/pytest-notebooks" \
         --junitxml="$BRAINIAK_RUN_DIR/reports/notebooks.xml" \

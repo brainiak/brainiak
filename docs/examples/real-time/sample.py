@@ -30,7 +30,7 @@ import argparse
 import numpy as np
 import nibabel as nib
 import scipy.io as sio
-from nilearn.input_data import NiftiMasker
+from nilearn.maskers import NiftiMasker
 from sklearn import preprocessing
 from sklearn import svm
 import nilearn
@@ -67,7 +67,7 @@ def doRuns(cfg, dataInterface, subjInterface, webInterface):
                 to a subjectService running on the presentation computer to provide
                 feedback to the subject (and optionally get their response).
     OUTPUT:
-        None.
+        Classification accuracy on the held-out synthetic volumes.
     """
 
     # variables we'll use throughout
@@ -132,20 +132,38 @@ def doRuns(cfg, dataInterface, subjInterface, webInterface):
 
         # We can use the 'convertDicomFileToNifti' function with dicomData as 
         #   input to get the data in NifTi format
-        base, ext = os.path.splitext(fileName)
-        assert ext == '.dcm'
-        niftiFilename = base + '.nii'
-        convertDicomFileToNifti(fileName, niftiFilename)
-        niftiObject = readNifti(niftiFilename)
-        
+        if dicomData is None:
+            raise TimeoutError(f"No complete DICOM received: {fileName}")
+        if cfg.isSynthetic:
+            # fmrisim stores the complete synthetic 3-D array in pixel_array;
+            # its minimal DICOM header is not a scanner geometry description.
+            # Preserve the simulator's voxel order instead of using dcm2niix.
+            niftiObject = nib.Nifti1Image(
+                dicomData.pixel_array.astype(np.float32), np.eye(4))
+        else:
+            base, ext = os.path.splitext(fileName)
+            assert ext == '.dcm'
+            niftiFilename = base + '.nii'
+            convertDicomFileToNifti(fileName, niftiFilename)
+            niftiObject = readNifti(niftiFilename)
+
         # declare various things if it's the first TR
         if this_TR == 0:
-            # load the labels and mask
             labels = np.load(os.path.join(cfg.imgDir, 'labels.npy'))
-            print(os.path.join(cfg.imgDir, 'labels.npy'))
-            ROI_nib = nib.load(os.path.join(currPath,'ROI_mask.nii.gz'))
-            ROI_mask = np.array(ROI_nib.dataobj)
-            mask_nib = nib.Nifti1Image(ROI_mask.T, affine=niftiObject.affine)
+            if cfg.isSynthetic:
+                from importlib.resources import files
+                import gzip
+                masks = []
+                for name in ['ROI_A.nii.gz', 'ROI_B.nii.gz']:
+                    resource = files('brainiak').joinpath(
+                        'utils/sim_parameters', name)
+                    masks.append(nib.Nifti1Image.from_bytes(
+                        gzip.decompress(resource.read_bytes())).get_fdata())
+                ROI_mask = np.logical_or(*masks).astype(np.uint8)
+            else:
+                ROI_nib = nib.load(os.path.join(currPath, 'ROI_mask.nii.gz'))
+                ROI_mask = np.array(ROI_nib.dataobj).T
+            mask_nib = nib.Nifti1Image(ROI_mask, affine=niftiObject.affine)
             # declare the number of TRs we will shift the data to account for the hemodynamic lag
             num_shiftTRs = 3
             # shift the labels to account for hemodynamic lag
@@ -190,12 +208,12 @@ def doRuns(cfg, dataInterface, subjInterface, webInterface):
             if shifted_labels[this_TR] != 0:
                 prediction = clf.predict(scaler.transform(preprocessed_data[this_TR,:].reshape(1,-1)))
                 print(f'Plotting classifier prediction for TR {this_TR}: {prediction}')
-                webInterface.plotDataPoint(runNum, int(this_TR), float(prediction))
+                webInterface.plotDataPoint(runNum, int(this_TR), float(prediction.item()))
 
                 # To send feedback for the subject at the presentation computer use
                 #   the subjInterface as shown below. For this demo there is no
                 #   presentation computer so we won't actually it.
-                # subjInterface.setResult(runNum, int(this_TR), float(prediction))
+                # subjInterface.setResult(runNum, int(this_TR), float(prediction.item()))
             else:
                 print(f'Skipping classification because it is a rest trial')
 
@@ -216,7 +234,7 @@ def doRuns(cfg, dataInterface, subjInterface, webInterface):
     "###################################################################################\n"
     "REAL-TIME EXPERIMENT COMPLETE!")
 
-    return
+    return accuracy_score
 
 def main(argv=None):
     """
@@ -269,9 +287,8 @@ def main(argv=None):
     #            feedback to the subject (and optionally get their response).
     #       [4] webInterface - this allows updating information on the experimenter webpage.
     #            For example to plot data points, or update status messages.
-    doRuns(cfg, dataInterface, subjInterface, webInterface)
+    return doRuns(cfg, dataInterface, subjInterface, webInterface)
 
-    return 0
 
 
 if __name__ == "__main__":

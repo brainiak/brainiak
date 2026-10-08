@@ -1,32 +1,48 @@
-# Set Up Instructions for the Real-Time fMRI Cloud-Based Framework
+# Running the real-time fMRI notebook
 
-Here are instructions you have to follow in order to implement our real-time fMRI cloud-based framework when running the [rtcloud_notebook jupyter notebook](https://github.com/brainiak/brainiak-aperture/blob/master/notebooks/real-time/rtcloud_notebook.ipynb). There are some things that you have to set up only once, whereas there are other things you have to do every time before you launch and run the jupyter notebook.
+From a BrainIAK checkout, install the example and notebook-test dependencies:
 
-## Things to do once
-Before you can run this notebook, you will have to take the following steps to set up our software framework:
+```bash
+uv sync --locked --extra dev --extra matnormal --extra examples
+.venv/bin/jupyter notebook docs/examples/real-time/rtcloud_notebook.ipynb
+```
 
-1. Clone the [brainiak aperture repo](https://github.com/brainiak/brainiak-aperture.git) and the [rtcloud framework repo](https://github.com/brainiak/rt-cloud.git). The location of the repositories do not matter but you should make a note of the paths.
-2. Follow [Step 1](https://github.com/brainiak/rt-cloud#step-1-install-mini-conda-and-nodejs) of the installation instructions for the rtcloud framework: Check to see if you have conda, Node.js, and NPM installed. Install these packages if necessary.
-3. Create a conda environment that will be specific for the rtcloud framework and activate it:
-    + `cd /PATH_TO_RTCLOUD/rt-cloud`
-    + `conda env create -f environment.yml`
-    + `conda activate rtcloud`
-4. Install and build node module dependencies.
-    + `cd /PATH_TO_RTCLOUD/rt-cloud/web`
-    + `npm install`
-    + `npm run build`
+The notebook runs `download_data.sh` to fetch rt-cloud revision
+`00762e7d19dd34ad4df8d1172364f0ad2c1c0dbf` into a local `rt-cloud/` directory.
+The script adapts that private copy to bind HTTP only to loopback and to store
+its OpenNeuro cache beside the notebook. To use an existing compatible checkout,
+set `RTCLOUD_PATH`; that checkout is used without modification.
 
-## Things to do every time
-Here are the things that you have to do every time before you launch and run this jupyter notebook:
+The project server needs free localhost ports **8889** (HTTP) and **12345**
+(RPC). Restart the notebook kernel between experiments to release its RPC
+service. The final cell shuts down the web server and waits for the generator;
+background generation failures are reported as notebook errors.
 
-1. Activate the conda environment for the rtcloud framework:
-    + `conda activate rtcloud`
-2. On the command line, create a global variable to the full path for the rtcloud framework repo. You must do this in order to use the functions we have created for the framework. And don't forget the forward slash "/" at the end.
-    + `export RTCLOUD_PATH=/PATH_TO_RTCLOUD/rt-cloud/`
-    + Double check that you did this correctly by typing the following command, which should print the *full* path to the rtcloud framework folder: `ECHO $RTCLOUD_PATH`
+The notebook generates 200 synthetic DICOM volumes and trains/tests a classifier
+through the real rt-cloud RPC interfaces. The synthetic DICOM files contain the
+simulator's voxel array but lack scanner geometry, so the example reads them
+with pydicom directly. The synthetic ROI is the union of the simulator's two
+packaged masks. `dcm2niix` remains necessary for the script's real scanner-data
+path, which is not exercised by this tutorial.
 
-## Common Issues
+Each run stores its synthetic data in a fresh `simdata-*` directory beside the
+notebook. Remove old directories after keeping any required results. When
+running pytest with `--notebook-workdir`, all of this data and the rt-cloud
+checkout stay under that work directory.
 
-- If you get a blank blue screen when you open the localhost with the web server, then you forgot to follow Step 4 above.
-- The `/tmp/notebook-simdata` folder is in your root directory. To get there, do `cd /tmp`. You want to delete this `notebook-simdata` folder whenever you want to similate the synthetic data being produced in real-time.
-- If `rtCommon` can't be found, then you forgot to run Step 2 of "Things to do every time" above.
+For automated execution:
+
+```bash
+.venv/bin/python -m pytest tests/test_notebooks.py --enable_notebook_tests \
+    -k rtcloud --notebook-workdir /path/to/notebook-cache
+```
+
+The harness sets `BRAINIAK_NOTEBOOK_TEST=1`, which disables the two-second
+real-time pacing while retaining all 200 volumes and the full classification
+analysis. It checks RPC/server startup, data generation and classification;
+iframe rendering and browser controls require an interactive browser.
+
+To use those browser controls, install Node.js/npm and build rt-cloud's web
+assets with `npm install` and `npm run build` in `rt-cloud/web`, following the
+[rt-cloud installation guide](https://github.com/brainiak/rt-cloud#tutorial-rtcloud-installation--usage).
+Then open `http://127.0.0.1:8889` and use the demonstration login (`test`/`test`).

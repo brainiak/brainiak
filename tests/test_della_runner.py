@@ -45,7 +45,7 @@ sys.exit(int(os.environ.get('TEST_STATUS', '0')))
 @pytest.mark.parametrize("status", [0, 7])
 @pytest.mark.parametrize("suite,count,gib,seconds", [
     ("smoke", 1, 8, 1200),
-    ("notebooks", 1, 32, 10800),
+    ("notebooks", 2, 32, 10800),
     ("unit", 2, 32, 10800),
     ("all", 2, 32, 10800),
 ])
