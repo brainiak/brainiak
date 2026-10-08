@@ -2,8 +2,9 @@
 
 This is a proposed setup, not an installed runner. The manual workflow builds
 and runs tests directly on della-rse, which is permitted for this CI workload.
-The runner runs in a tmux session under your account. No SLURM allocation,
-CPU-controller delegation, or user lingering is required. No GPU is used.
+The runner runs as a systemd user service under your account. Tests use the
+direct launcher's CPU affinity, timeouts, and sampled memory budgets. No SLURM
+allocation or CPU-controller delegation is required. No GPU is used.
 
 The previous `.github/workflows/della_notebooks.yml` was introduced by
 `92793e0` (October 2023) and removed by `5321d4a` (November 2024). It ran on pull
@@ -12,21 +13,22 @@ suite selection and a bounded local launcher instead.
 
 The [della-rse guide](https://github.com/PrincetonUniversity/della-rse)
 recommends systemd for automatic restart and cgroups for resource control.
-This setup follows the requested tmux approach: restart the runner manually
-after a reboot or runner exit, and use the direct launcher's controls described
-below. [tmux](https://github.com/tmux/tmux/wiki/Getting-Started) allows the
-runner to keep running after detaching or disconnecting from SSH.
+This setup follows its [systemd instructions](https://github.com/PrincetonUniversity/della-rse/blob/main/systemd.md)
+and provides a ready-to-copy user service in `della-runner.service`.
+Lingering is deferred: until it is enabled, keep a login session open while
+using the runner. Starting the runner independently of login after a reboot
+and keeping it available after logout remain follow-up configuration work.
 
 ## Read-only inspection on October 7–8, 2026
 
 SSH works with `ssh -o BatchMode=no della-rse`. The host runs RHEL 9.8.
-`gcc/11 openmpi/gcc/4.1.6` loads successfully. System Python 3.9.25 and tmux
-3.2a are available. Open MPI's local `isolated`, `self`, and `vader` components
+`gcc/11 openmpi/gcc/4.1.6` loads successfully. System Python 3.9.25 is available.
+Open MPI's local `isolated`, `self`, and `vader` components
 were verified with `ompi_info` without launching MPI ranks on Della.
 The launcher uses Python's standard library; tests run
 with uv-managed Python 3.12. `/etc/profile.d/modules.sh` exists.
 `~/.local/bin/uv` exists (0.12.10) but is absent from the noninteractive PATH;
-the tmux startup instructions below add it explicitly.
+the systemd service adds it explicitly.
 
 The scratch root already exists and contains an old runner named `della8`,
 configured for `brainiak/brainiak`, under `actions-runner/`. No Runner.Listener
@@ -39,12 +41,16 @@ and notebooks are refreshed separately. At inspection the scratch filesystem
 reported 98% usage, so retain this reuse and check capacity before large runs.
 
 User lingering is disabled and the user service manager delegates only
-`memory pids`. Neither setting needs changing for this tmux setup. No remote
-files were created or changed, and no remote tests were run during inspection.
+`memory pids`. The service has no CPU-delegation or lingering startup check;
+it can be started during a login session with these settings. Lingering will
+be handled separately. No remote files were created or changed, and no remote
+tests were run during inspection.
 
 ## Storage and resources
 
-All runner state, work and generated test data belong under
+The user service unit is installed in `~/.config/systemd/user/`, and systemd
+captures service output in the user journal. Runner state, work and generated
+test data belong under
 `/scratch/gpfs/CSES/dmturner/brainiak_tests/`:
 
 | Path | Contents |
@@ -101,7 +107,7 @@ budgets.
    ssh -o BatchMode=no della-rse
    hostname
    module load gcc/11 openmpi/gcc/4.1.6
-   command -v python3 tmux mpicc mpiexec
+   command -v python3 systemctl mpicc mpiexec
    df -h /scratch/gpfs/CSES/dmturner/brainiak_tests
    ```
 
@@ -148,36 +154,46 @@ budgets.
    ```
 
    Enter the token at the prompt; do not save it in the repo. Install one runner
-   only. Tools needed: Bash, Git, Python 3.9+, tmux, `uv`, compiler/Open MPI
+   only. Tools needed: Bash, Git, Python 3.9+, systemd, `uv`, compiler/Open MPI
    modules, `curl`, `wget`, and `tar`. `uv sync --locked` builds BrainIAK and
    mpi4py against the module environment with Python 3.12. If compiler/MPI
    modules change, stop the runner and recreate the venv and clear the cached
    mpi4py build before the next run.
 
-5. Start a tmux session:
+5. From a checkout of this branch on della-rse, install and start the user
+   service. The runner and scratch directories from step 4 must already exist:
 
    ```bash
-   tmux new-session -s brainiak-runner
+   mkdir -p ~/.config/systemd/user
+   cp .github/della-runner.service ~/.config/systemd/user/della-runner.service
+   systemctl --user daemon-reload
+   systemctl --user enable --now della-runner.service
+   systemctl --user status della-runner.service
    ```
 
-   Inside that session, set the environment and run the listener in the
-   foreground (the following commands are also used to restart it):
+   The service sets the scratch paths, adds `~/.local/bin` to `PATH`, lowers
+   scheduling priority, and restarts the listener if it exits. Resource
+   controls for builds and tests remain in `della-run.py`; the service does
+   not require CPU-controller delegation.
+
+   Keep a login session open while using the runner until lingering is
+   configured. `enable --now` starts it immediately and enables it for future
+   user-manager starts; it does not itself enable lingering. Lingering is
+   intentionally deferred and is not a startup prerequisite.
+
+   View logs or restart the service with:
 
    ```bash
-   umask 077
-   export BRAINIAK_TEST_ROOT=/scratch/gpfs/CSES/dmturner/brainiak_tests
-   export PATH="$HOME/.local/bin:$PATH"
-   export TMPDIR="$BRAINIAK_TEST_ROOT/tmp"
-   export XDG_CACHE_HOME="$BRAINIAK_TEST_ROOT/cache"
-   cd "$BRAINIAK_TEST_ROOT/actions-runner-brainiak"
-   nice -n 10 ./run.sh
+   journalctl --user -u della-runner.service -f
+   systemctl --user restart della-runner.service
    ```
 
-   Detach with **Ctrl-b**, then **d**. Reattach with
-   `tmux attach-session -t brainiak-runner`. To stop the listener, reattach
-   and press **Ctrl-c**. Cancel any active workflow and let cleanup finish
-   before stopping the listener. tmux does not restart after a reboot; reconnect
-   and start it again. No `systemctl` or `loginctl` commands are needed.
+   Cancel any active workflow and let cleanup finish before restarting or
+   stopping the service. Stop and disable it when no longer needed:
+
+   ```bash
+   systemctl --user disable --now della-runner.service
+   ```
 
 6. Manually dispatch **Della tests → smoke** and inspect the reports before
    trying `notebooks` or `all`. The smoke run exercises installation and an
@@ -232,7 +248,9 @@ are killed after a short grace period. Test failures propagate to Actions.
 A forcibly killed supervisor cannot run cleanup. After a runner crash or
 SIGKILL, inspect your remaining test processes before restarting; terminate
 only processes belonging to that run. GitHub's normal orphan-process cleanup
-is an additional backstop when its worker remains alive.
+is an additional backstop when its worker remains alive. The systemd service's
+`KillMode=control-group` also cleans up all remaining workers and kernels when
+the service stops, including processes in separate sessions.
 
 Periodically inspect scratch usage with `du -sh` and, with the runner stopped
 and no tests remaining, remove old `runs/` directories after retaining needed
@@ -289,6 +307,10 @@ submitted. These results precede the switch to direct execution on della-rse.
   the repository test environment unchanged.
 - `actionlint`, ShellCheck, flake8, mypy, reStructuredText lint, and
   `git diff --check`: **passed**.
+- Restored systemd user service: **passed** local `systemd-analyze --user
+  verify`, substituting a local placeholder executable because the Della
+  runner path does not exist on the workstation. This checks the unit without
+  installing or starting a service.
 
 No runner was installed or started on Della. The site-specific build and test
 environment still needs its first smoke run, followed by `unit` to validate
