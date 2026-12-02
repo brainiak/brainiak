@@ -94,8 +94,8 @@ if __name__ == '__main__':
         # Preset the volumes
         score_volume = np.zeros(mask.shape, dtype=np.float32)
         score = np.zeros(len(results), dtype=np.float32)
-        seq_volume = np.zeros(mask.shape, dtype=np.int)
-        seq = np.zeros(len(results), dtype=np.int)
+        seq_volume = np.zeros(mask.shape, dtype=np.int32)
+        seq = np.zeros(len(results), dtype=np.int32)
 
         # Write a text document of the voxel selection results
         with open(file_str + 'result_list.txt', 'w') as fp:

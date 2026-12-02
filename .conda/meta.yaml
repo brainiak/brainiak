@@ -69,6 +69,8 @@ test:
   source_files:
     - tests
     - pyproject.toml
+    - .github/scripts
+    - docs/examples/fcma/FCMA_script
   imports:
     - brainiak
   commands:

@@ -1,90 +1,64 @@
-import os
-import glob
-import pytest
+"""Execute documentation notebooks, optionally in a separate directory."""
 
+from pathlib import Path
+import shutil
+import subprocess
+
+import nbformat
+import pytest
 from testbook import testbook
 
 
-nb_files = glob.glob("docs/examples/**/*.ipynb", recursive=True)
-
-mpi_notebooks = ["htfa", "FCMA", "SRM"]
-
-nb_tests = []
-for f in nb_files:
-    # Mark notebooks that need MPI to skip for now,
-    # we are having some issues on della
-    if any([nb in f for nb in mpi_notebooks]):
-        nb_tests.append(
-            pytest.param(
-                f,
-                marks=pytest.mark.skip(
-                    "notebooks that require MPI are WIP on della"
-                ),
-            )
-        )
-    elif "rtcloud" in f:
-        nb_tests.append(
-            pytest.param(
-                f, marks=pytest.mark.skip("rtcloud is failing on della")
-            )
-        )
-    elif "Matrix-normal" in f:
-        nb_tests.append(
-            pytest.param(
-                f,
-                marks=pytest.mark.skip(
-                    "Matrix-normal notebook is flaky, disabled for now"
-                ),
-            )
-        )
-    else:
-        nb_tests.append(f)  # type: ignore
+EXAMPLES = Path(__file__).resolve().parents[1] / "docs" / "examples"
 
 
-# Helper function to mark specific notebooks as expected failure.
-def mark_xfail(nb, **kwargs):
-    nb_index = None
-    for i, nb_file in enumerate(nb_files):
-        if nb in nb_file:
-            nb_index = i
-
-    if nb_index is None:
-        raise ValueError(
-            f"Cannot set notebook {nb} to xfail because it could not be found"
-        )
-
-    nb_files[nb_index] = pytest.param(nb, marks=pytest.mark.xfail(**kwargs))
-
-
-# mark_xfail('rtcloud_notebook.ipynb',
-#           reason="Needs to have a web server installed, "
-#                  "will probably need to run this in "
-#                  "singularity on della")
-
-
-@pytest.fixture(autouse=True)
-def chdir_back_to_root():
-    """
-    This fixture sets up and tears down state before each example is run.
-    Certain examples require that they are run from the local directory in
-    which they reside. This changes directory. It reverses this after the
-    test finishes.
-    """
-
-    # Get the current directory before running the test
-    cwd = os.getcwd()
-
-    yield
-
-    # After the test, we need chdir back to root of the repo
-    os.chdir(cwd)
+def notebook_cases():
+    for path in sorted(EXAMPLES.rglob("*.ipynb")):
+        if (".ipynb_checkpoints" in path.parts
+                or "rt-cloud" in path.relative_to(EXAMPLES).parts
+                or path.name.endswith(".executed.ipynb")):
+            continue
+        relative = path.relative_to(EXAMPLES)
+        yield pytest.param(path, id=relative.as_posix())
 
 
 @pytest.mark.notebook
-@pytest.mark.parametrize("notebook_file", nb_tests)
-def test_notebook(notebook_file):
+@pytest.mark.parametrize("notebook_file", list(notebook_cases()))
+def test_notebook(notebook_file, request, monkeypatch):
+    work_root = request.config.getoption("--notebook-workdir")
+    if work_root:
+        # Keep relative fixtures beside their notebook. Reusing this directory
+        # also reuses downloads; callers must serialize access to it.
+        workdir = (Path(work_root).resolve()
+                   / notebook_file.parent.relative_to(EXAMPLES))
+        if workdir != notebook_file.parent:
+            shutil.copytree(notebook_file.parent, workdir, dirs_exist_ok=True,
+                            ignore=shutil.ignore_patterns(
+                                ".ipynb_checkpoints", "*.executed.ipynb"))
+    else:
+        workdir = notebook_file.parent
 
-    os.chdir(os.path.dirname(notebook_file))
+    monkeypatch.chdir(workdir)
+    # Keep interactive examples unattended while retaining their full analyses.
+    monkeypatch.setenv("BRAINIAK_NOTEBOOK_TEST", "1")
+    download = workdir / "download_data.sh"
+    if download.exists():
+        subprocess.run(["bash", str(download)], check=True, timeout=3600)
 
-    with testbook(os.path.basename(notebook_file), execute=True, timeout=3600):
-        pass
+    # Ignore kernelspec names saved from a contributor's local environment.
+    # The runner installs python3's kernelspec in the test environment.
+    notebook = nbformat.read(workdir / notebook_file.name, as_version=4)
+    for cell in notebook.cells:
+        if cell.cell_type == "code":
+            cell.outputs = []
+            cell.execution_count = None
+            cell.metadata.pop("execution", None)
+    with testbook(notebook, kernel_name="python3",
+                  timeout=request.config.getoption(
+                      "--notebook-timeout")) as tb:
+        try:
+            tb.execute()
+        finally:
+            # Include partially executed notebooks when a cell fails.
+            output = workdir / (notebook_file.stem + ".executed.ipynb")
+            nbformat.write(tb.nb, output)

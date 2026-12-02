@@ -2,9 +2,9 @@ import numpy as np
 import pandas as pd
 import nibabel as nib
 import nilearn as nl
-from nilearn.input_data import NiftiMasker
+from nilearn.maskers import NiftiMasker
 import nilearn.plotting as niplot
-import matplotlib as mlab
+from matplotlib.animation import FuncAnimation
 import matplotlib.pyplot as plt
 import holoviews as hv
 import timecorr as tc
@@ -124,7 +124,10 @@ def plot_nodes(htfa, n_timepoints, cmap='Spectral', global_scale=100, local_scal
     
     scales = np.repeat(np.hstack([np.array(global_scale), np.array(htfa.n_subj*[local_scale])]), htfa.K)
     sizes = widths.T * scales
-    return nl.plotting.plot_connectome(np.eye(htfa.K * (1 + htfa.n_subj)), centers, node_color=colors, node_size=sizes)
+    # This plot contains nodes only; there are no edge values for a colorbar.
+    return nl.plotting.plot_connectome(
+        np.eye(htfa.K * (1 + htfa.n_subj)), centers,
+        node_color=colors, node_size=sizes, colorbar=False)
     
 
 def nii2cmu(nifti_file, mask_file=None):
@@ -275,7 +278,7 @@ def animate_connectome(nodes, connectomes, cthresh='75%', figdir='frames', force
         plt.axis('off')
         return plt.imshow(plt.imread(fname), animated=True)
     
-    ani = mlab.animation.FuncAnimation(fig, get_im, fnames, interval=50)
+    ani = FuncAnimation(fig, get_im, fnames, interval=50)
     return ani
 
 

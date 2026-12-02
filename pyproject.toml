@@ -122,7 +122,8 @@ examples = [
     "wsaccel",
     "inotify",
     "pybids",
-    "watchdog"
+    "watchdog",
+    "boto3",
 ]
 
 all=['brainiak[dev,matnormal,examples]']

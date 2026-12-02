@@ -1,0 +1,23 @@
+[Unit]
+Description=BrainIAK GitHub Actions runner on della-rse
+After=network.target
+
+[Service]
+ExecStart=/scratch/gpfs/CSES/dmturner/brainiak_tests/actions-runner-brainiak/run.sh
+WorkingDirectory=/scratch/gpfs/CSES/dmturner/brainiak_tests/actions-runner-brainiak
+Environment=BRAINIAK_TEST_ROOT=/scratch/gpfs/CSES/dmturner/brainiak_tests
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=TMPDIR=/scratch/gpfs/CSES/dmturner/brainiak_tests/tmp
+Environment=XDG_CACHE_HOME=/scratch/gpfs/CSES/dmturner/brainiak_tests/cache
+UMask=0077
+Restart=always
+RestartSec=10
+# Stop all workers and notebook kernels when the service is stopped.
+KillMode=control-group
+TimeoutStopSec=90
+Nice=10
+# della-run.py applies CPU affinity, timeouts and sampled memory budgets.
+# No CPU delegation or lingering checks are needed to start this service.
+
+[Install]
+WantedBy=default.target
