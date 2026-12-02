@@ -15,9 +15,11 @@ The [della-rse guide](https://github.com/PrincetonUniversity/della-rse)
 recommends systemd for automatic restart and cgroups for resource control.
 This setup follows its [systemd instructions](https://github.com/PrincetonUniversity/della-rse/blob/main/systemd.md)
 and provides a ready-to-copy user service in `della-runner.service`.
-Lingering is deferred: until it is enabled, keep a login session open while
-using the runner. Starting the runner independently of login after a reboot
-and keeping it available after logout remain follow-up configuration work.
+On December 2, 2026, the user confirmed that lingering was enabled for
+`dmturner` on della-rse. Once the runner is installed and its user service is
+enabled, it can remain available after logout and start at boot without an
+open login session. Enabling lingering was an additional setup recommendation;
+the Della guide does not explicitly mention it.
 
 ## Read-only inspection on October 7–8, 2026
 
@@ -40,11 +42,10 @@ input files from that cache instead of downloading them again. Source scripts
 and notebooks are refreshed separately. At inspection the scratch filesystem
 reported 98% usage, so retain this reuse and check capacity before large runs.
 
-User lingering is disabled and the user service manager delegates only
-`memory pids`. The service has no CPU-delegation or lingering startup check;
-it can be started during a login session with these settings. Lingering will
-be handled separately. No remote files were created or changed, and no remote
-tests were run during inspection.
+At this inspection, user lingering was disabled and the user service manager
+delegated only `memory pids`. The prepared service does not require
+CPU-controller delegation. No remote files were created or changed, and no
+remote tests were run during inspection.
 
 ## Storage and resources
 
@@ -176,10 +177,10 @@ budgets.
    controls for builds and tests remain in `della-run.py`; the service does
    not require CPU-controller delegation.
 
-   Keep a login session open while using the runner until lingering is
-   configured. `enable --now` starts it immediately and enables it for future
-   user-manager starts; it does not itself enable lingering. Lingering is
-   intentionally deferred and is not a startup prerequisite.
+   `enable --now` starts the runner immediately and enables it for future
+   user-manager starts. With lingering now enabled for this account, the user
+   manager persists after logout and starts at boot. A login session no longer
+   needs to remain open for the runner.
 
    View logs or restart the service with:
 
