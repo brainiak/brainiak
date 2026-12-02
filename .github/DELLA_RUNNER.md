@@ -15,7 +15,7 @@ The [della-rse guide](https://github.com/PrincetonUniversity/della-rse)
 recommends systemd for automatic restart and cgroups for resource control.
 This setup follows its [systemd instructions](https://github.com/PrincetonUniversity/della-rse/blob/main/systemd.md)
 and provides a ready-to-copy user service in `della-runner.service`.
-On December 2, 2026, the user confirmed that lingering was enabled for
+On December 2, 2026, a read-only SSH check confirmed `Linger=yes` for
 `dmturner` on della-rse. Once the runner is installed and its user service is
 enabled, it can remain available after logout and start at boot without an
 open login session. Enabling lingering was an additional setup recommendation;
@@ -46,6 +46,31 @@ At this inspection, user lingering was disabled and the user service manager
 delegated only `memory pids`. The prepared service does not require
 CPU-controller delegation. No remote files were created or changed, and no
 remote tests were run during inspection.
+
+## Read-only recheck on December 2, 2026
+
+SSH with `BatchMode=no` works. The scratch root is writable by `dmturner`;
+the shared filesystem reports 86% usage and about 5.8 TiB available (this is
+filesystem capacity, not a user or group quota check). All seven input files
+listed for cache reuse, excluding the optional fMRI archive, are present and
+nonempty. The old `actions-runner/` directory remains in place.
+
+`gcc/11 openmpi/gcc/4.1.6` still loads; Python 3.9.25 and
+`~/.local/bin/uv` 0.12.10 are available. The user manager reports `Linger=yes`.
+There is no installed `della-runner.service` or `actions.runner.*` user unit,
+and no runner listener, worker, or test supervisor was found for this account.
+
+The session allows 64 logical CPUs. Load averages were approximately
+57/56/48 when checked, so review current load before starting the smoke test.
+No remote directories were created, service settings changed, or tests run.
+
+Before publishing the PR, the branch was updated with `master`'s dependency
+security updates, and boto3 was aligned with the newer locked botocore.
+All 18 focused launcher, notebook harness, example-mask, and MPI teardown
+regressions passed using the isolated file layout declared by the conda test
+recipe. The synthetic IEM notebook also passed locally with the updated
+dependencies. The full notebook results below are from October and have not
+yet been repeated with the refreshed lock or on Della.
 
 ## Storage and resources
 
